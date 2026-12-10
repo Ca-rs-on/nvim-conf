@@ -1,8 +1,9 @@
--- ~/.config/nvim/after/plugin/netrw_ls.lua
--- ls -al style columns for netrw, drawn as inline virtual text.
--- Buffer text is untouched, so netrw's own filename parsing keeps working.
+-- ~/.config/nvim/after/plugin/dir_ls.lua
+-- ls -al style columns for Nvim's builtin directory listing (`:edit <dir>`,
+-- filetype=directory), drawn as inline virtual text. Buffer text is untouched,
+-- so the plugin's own <CR>/-/R line parsing keeps working.
 
-local ns = vim.api.nvim_create_namespace("netrw_ls")
+local ns = vim.api.nvim_create_namespace("dir_ls")
 local uv = vim.uv
 
 -- uid/gid -> name, read once from /etc/passwd and /etc/group
@@ -44,20 +45,17 @@ local function decorate(buf)
   if not vim.api.nvim_buf_is_valid(buf) then return end
   vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
 
-  local dir = vim.b[buf].netrw_curdir
-  if not dir or dir:match("^%w+://") then return end -- local dirs only
-
-  local win = vim.fn.bufwinid(buf)
-  local style = (win ~= -1 and vim.w[win].netrw_liststyle) or vim.g.netrw_liststyle or 0
-  if style ~= 0 then return end -- thin listing only: one bare name per line
+  -- b:nvim_dir marks a buffer owned by the dir plugin; the buffer name is the
+  -- normalized absolute directory path.
+  if vim.b[buf].nvim_dir == nil then return end
+  local dir = vim.api.nvim_buf_get_name(buf)
 
   for i, line in ipairs(vim.api.nvim_buf_get_lines(buf, 0, -1, false)) do
-    if line ~= "" and not line:match('^"') then -- skip blanks and banner
-      local st = uv.fs_lstat(dir .. "/" .. line)
-      if not st then
-        -- netrw appends a classify suffix (dir/, link@, exec*); retry without it
-        st = uv.fs_lstat(dir .. "/" .. line:gsub("[/*@|=]$", ""))
-      end
+    -- Lines are bare names; directories carry a trailing "/" and newlines in
+    -- names are stored as NUL. Undo both to get the real filename.
+    local name = line:gsub("/$", ""):gsub("%z", "\n")
+    if name ~= "" then
+      local st = uv.fs_lstat(vim.fs.joinpath(dir, name))
       if st then
         local text = string.format("%s %-8s %-8s %6s %s  ",
           perms(st),
@@ -74,14 +72,30 @@ local function decorate(buf)
   end
 end
 
+local group = vim.api.nvim_create_augroup("dir_ls", { clear = true })
+
+-- Fired by the dir plugin after every render, reload ("R") included, with the
+-- listing buffer current.
+vim.api.nvim_create_autocmd("User", {
+  group = group,
+  pattern = "DirReadPost",
+  callback = function()
+    local buf = vim.api.nvim_get_current_buf()
+    vim.schedule(function() decorate(buf) end) -- let other handlers reshape first
+  end,
+})
+
+-- Fallback for builds without DirReadPost: redecorate whenever the listing is
+-- (re)drawn or revisited.
 vim.api.nvim_create_autocmd("FileType", {
-  pattern = "netrw",
+  group = group,
+  pattern = "directory",
   callback = function(ev)
     local buf = ev.buf
-    vim.schedule(function() decorate(buf) end) -- let netrw finish drawing first
+    vim.schedule(function() decorate(buf) end)
     vim.api.nvim_create_autocmd({ "TextChanged", "BufEnter" }, {
+      group = vim.api.nvim_create_augroup("dir_ls_" .. buf, { clear = true }),
       buffer = buf,
-      group = vim.api.nvim_create_augroup("netrw_ls_" .. buf, { clear = true }),
       callback = function() decorate(buf) end,
     })
   end,

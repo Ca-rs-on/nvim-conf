@@ -283,6 +283,9 @@ function M.setup(opts)
     group = group, callback = function() M.load() end,
   })
 
+  -- GitLab MR side: :ReviewMR, :ReviewComment
+  require("pack.review_mr").setup()
+
   -- Pull in any existing notes for this project on startup.
   M.load()
   return M

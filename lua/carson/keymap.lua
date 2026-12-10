@@ -11,7 +11,7 @@ end)
 vim.keymap.set("n", "<leader>es", function()
 	vim.cmd.edit("~/.config/i3status/config")
 end)
-vim.keymap.set("n", "<leader>ex", "<cmd>Ex<cr>", { desc = "Open netrw" })
+vim.keymap.set("n", "<leader>ex", "<cmd>edit %:p:h<cr>", { desc = "Open directory listing" })
 
 -- System clipboard yank/paste.
 vim.keymap.set("x", "<leader>y", '"+y', { desc = "Yank selection to system clipboard" })
